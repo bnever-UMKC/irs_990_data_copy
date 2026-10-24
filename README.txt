@@ -52,7 +52,8 @@ Park, Olathe, Independence, Lee's Summit). Coverage of other states can be added
  
  
 ## Pipeline Stages
- 
+
+
 ### 1. Extract (extract.py)
  
 Downloads raw data from the IRS website into a Docker volume mounted at /opt/airflow/data.
@@ -67,7 +68,8 @@ Output folders:
 - ORIGINAL_EO_BMF_FILES/
 - ORIGINAL_INDEX_FILES/
 - ORIGINAL_990_FILES/
- 
+
+
 ### 2. Transform (transform.py)
  
 Filters the raw data down to target organizations and parses their XML returns into tables.
@@ -93,7 +95,8 @@ Output folders:
 - EDITED_EO_BMF_FILES/
 - EDITED_INDEX_FILES/
 - EXTRACTED_XML_DATA/
- 
+
+
 ### 3. Load (load.py)
  
 Prepares extracted records and upserts them into PostgreSQL.
@@ -157,16 +160,8 @@ Running the stages manually inside the scheduler container:
  
 Note: init.sql only runs when the Postgres volume is first created. To apply schema changes,
 remove the postgres_data volume (docker compose down -v) and start again.
- 
- 
-## Project Status
- 
-- Phase 1: Infrastructure (Docker, PostgreSQL, Airflow) ............ complete
-- Phase 2: Core pipeline modules (extract, transform, load) ........ complete
-- Phase 3: Airflow DAG orchestration ............................... complete
-- Phase 4: Data quality and testing (Great Expectations) ........... complete
- 
- 
+
+
 ## Author
  
 Kirill Zh
