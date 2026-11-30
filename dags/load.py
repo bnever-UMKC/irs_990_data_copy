@@ -25,8 +25,21 @@ pg_db = os.getenv("POSTGRES_DB")
 pg_port = os.getenv("POSTGRES_PORT")
 
 # 0.2 Loading data
-org_records = pandas.read_csv(os.path.join(EXTRACTED_XML_DATA, "org_records.csv"))
-officer_records = pandas.read_csv(os.path.join(EXTRACTED_XML_DATA, "officer_records.csv"))
+org_records = pandas.read_csv(
+    os.path.join(EXTRACTED_XML_DATA, "org_records.csv"),
+    dtype={
+        "OrgEin": "string",
+        "TaxYr": "string"
+    }
+)
+
+officer_records = pandas.read_csv(
+    os.path.join(EXTRACTED_XML_DATA, "officer_records.csv"),
+    dtype={
+        "OrgEin": "string",
+        "TaxYr": "string"
+    }
+)
 
 # 0.3 Setting column names
 org_col_ls: list = ["OrgEin", "TaxYr", "OrgBusinessName", "OrgStreet", "OrgCity", "OrgState", "OrgZip", "OrgWebsite", "OrgFormationYr", "OrgMissionDisc", 
@@ -97,7 +110,15 @@ def prepare_org_records(org_records: pandas.DataFrame):
 
 
     # converting column types
-    org_records["OrgEin"] = org_records["OrgEin"].astype(str).str.zfill(9)
+    # Standardize EINs and exclude records without valid identifiers
+    org_records["OrgEin"] = org_records["OrgEin"].astype("string").str.zfill(9)
+
+    valid_ein = org_records["OrgEin"].str.fullmatch(r"\d{9}").fillna(False)
+
+    invalid_count = (~valid_ein).sum()
+    print(f"Excluding {invalid_count} records with invalid or missing EINs")
+
+    org_records = org_records.loc[valid_ein].copy()
 
     org_records["OrgPhoneNumber"] = pandas.Series(
         [clean_phone(x) for x in org_records["OrgPhoneNumber"]],
@@ -142,7 +163,15 @@ def prepare_officer_records(officer_records: pandas.DataFrame, org_records: pand
     officer_records = officer_records.merge(ret_type_df, on="ObjectId", how="left")
 
     # converting ein
-    officer_records["OrgEin"] = officer_records["OrgEin"].astype(str).str.zfill(9)
+    # Standardize and validate officer EINs
+    officer_records["OrgEin"] = officer_records["OrgEin"].astype("string").str.zfill(9)
+
+    valid_ein = officer_records["OrgEin"].str.fullmatch(r"\d{9}").fillna(False)
+
+    invalid_count = (~valid_ein).sum()
+    print(f"Excluding {invalid_count} officer records with invalid or missing EINs")
+
+    officer_records = officer_records.loc[valid_ein].copy()
 
     # formatting columns
     officer_records["OfficerName"] = officer_records["OfficerName"].str.title()
@@ -229,25 +258,41 @@ def update_data_psql(tb_engine, tb_metadata, tb_name:str, tb_data: pandas.DataFr
             and col.computed is None
         ]
 
-        # creating a statement
-        stmnt = insert(tb_info).values(records)
+        # Load records in manageable batches
+        batch_size = 100
 
-        # on conflict
-        set_clause = {col_name: stmnt.excluded[col_name] for col_name in update_cols}
-        set_clause.update({
-            "isUpdated": True,
-            "UpdateDate": func.now(),
-            "UpdateBy": updtr_name,
-        })
+        for start in range(0, len(records), batch_size):
+            batch = records[start:start + batch_size]
 
-        stmnt =stmnt.on_conflict_do_update(
-            index_elements=pk_cols,
-            set_=set_clause
-        )
+            stmnt = insert(tb_info).values(batch)
 
-        connection.execute(stmnt)
-        connection.commit()
-        print(f"Upserted {len(records)} rows into {tb_name.upper()}")
+            set_clause = {
+                col_name: stmnt.excluded[col_name]
+                for col_name in update_cols
+            }
+
+            set_clause.update({
+                "isUpdated": True,
+                "UpdateDate": func.now(),
+                "UpdateBy": updtr_name,
+            })
+
+            stmnt = stmnt.on_conflict_do_update(
+                index_elements=pk_cols,
+                set_=set_clause
+            )
+
+            connection.execute(stmnt)
+            connection.commit()
+
+            print(
+                f"{tb_name}: processed "
+                f"{min(start + batch_size, len(records)):,} "
+                f"of {len(records):,} records",
+                flush=True
+            )
+
+        print(f"Completed loading {tb_name.upper()}")
 
 
 if __name__ == "__main__":

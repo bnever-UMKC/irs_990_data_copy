@@ -5,3 +5,12 @@
 # ignore any files with .log
 *.log
 
+# Local environment and credentials
+.env
+
+# Extracted research data
+data/
+
+# Python temporary files
+__pycache__/
+*.pyc
